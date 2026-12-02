@@ -20,6 +20,8 @@ import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.ViewParent;
 import android.view.animation.LinearInterpolator;
+import android.widget.ImageView;
+import android.widget.TextView;
 
 import androidx.annotation.Nullable;
 
@@ -82,6 +84,7 @@ public final class MusicGlassMiniplayer {
      */
     private static final int BUTTONS_END_ROOM = Dim.dp8;
     private static final int MIN_ARTWORK_RADIUS = Dim.dp(6);
+    private static final int MAX_SCRIM_WIDTH = Dim.dp(64);
     private static final long SPIN_MILLISECONDS = 10_000;
 
     /**
@@ -121,6 +124,8 @@ public final class MusicGlassMiniplayer {
     private static final Map<View, Float> artworkTranslationZs = new WeakHashMap<>();
     private static final Map<View, ObjectAnimator> spinAnimators = new WeakHashMap<>();
     private static final Map<Drawable, Integer> fadedBackgrounds = new WeakHashMap<>();
+    private static final Map<View, Integer> hiddenScrims = new WeakHashMap<>();
+    private static final Map<View, Boolean> fadingEdgeViews = new WeakHashMap<>();
     private static WeakReference<View> clippedTimeBar = new WeakReference<>(null);
     private static final Map<View, Boolean> movedArtworks = new WeakHashMap<>();
     private static WeakReference<View> currentPlayerPage = new WeakReference<>(null);
@@ -573,6 +578,16 @@ public final class MusicGlassMiniplayer {
         }
         movedArtworks.clear();
 
+        for (Map.Entry<View, Integer> entry : hiddenScrims.entrySet()) {
+            entry.getKey().setVisibility(entry.getValue());
+        }
+        hiddenScrims.clear();
+
+        for (Map.Entry<View, Boolean> entry : fadingEdgeViews.entrySet()) {
+            entry.getKey().setHorizontalFadingEdgeEnabled(entry.getValue());
+        }
+        fadingEdgeViews.clear();
+
         updateSpinning();
 
         View miniplayer = currentMiniplayer.get();
@@ -587,11 +602,87 @@ public final class MusicGlassMiniplayer {
         if (timeBar != null) timeBar.setClipBounds(null);
     }
 
+    private static boolean isProtectedView(View view) {
+        final int id = view.getId();
+        if (id == 0) return false;
+        for (int artworkId : ARTWORKS) {
+            if (id == artworkId) return true;
+        }
+        for (int buttonId : BUTTONS) {
+            if (id == buttonId) return true;
+        }
+        return false;
+    }
+
     private static void hideScrim(View miniplayer) {
-        if (MINIPLAYER_SCRIM == 0) return;
-        View scrim = miniplayer.getRootView().findViewById(MINIPLAYER_SCRIM);
-        if (scrim != null && scrim.getVisibility() == View.VISIBLE) {
-            scrim.setVisibility(View.INVISIBLE);
+        if (MINIPLAYER_SCRIM != 0) {
+            View scrim = miniplayer.getRootView().findViewById(MINIPLAYER_SCRIM);
+            if (scrim != null && scrim.getVisibility() == View.VISIBLE) {
+                if (!hiddenScrims.containsKey(scrim)) {
+                    hiddenScrims.put(scrim, View.VISIBLE);
+                }
+                scrim.setVisibility(View.INVISIBLE);
+            }
+        }
+
+        final int minHeight = miniplayer.getHeight() / 2;
+        if (minHeight <= 0) return;
+
+        if (miniplayer instanceof ViewGroup group) {
+            hideFadeScrims(group, minHeight);
+        }
+        if (miniplayer.getParent() instanceof ViewGroup parent) {
+            for (int i = 0, count = parent.getChildCount(); i < count; i++) {
+                View sibling = parent.getChildAt(i);
+                if (sibling != miniplayer) {
+                    hideFadeScrimView(sibling, minHeight);
+                }
+            }
+        }
+    }
+
+    private static void hideFadeScrims(ViewGroup group, int minHeight) {
+        if (isProtectedView(group)) return;
+        if (group.isHorizontalFadingEdgeEnabled()) {
+            if (!fadingEdgeViews.containsKey(group)) {
+                fadingEdgeViews.put(group, true);
+            }
+            group.setHorizontalFadingEdgeEnabled(false);
+        }
+
+        for (int i = 0, count = group.getChildCount(); i < count; i++) {
+            View child = group.getChildAt(i);
+            if (child instanceof ViewGroup childGroup) {
+                hideFadeScrims(childGroup, minHeight);
+            } else {
+                hideFadeScrimView(child, minHeight);
+            }
+        }
+    }
+
+    private static void hideFadeScrimView(View view, int minHeight) {
+        if (isProtectedView(view) || view instanceof TimeBar) return;
+
+        if (view instanceof TextView) {
+            if (view.isHorizontalFadingEdgeEnabled()) {
+                if (!fadingEdgeViews.containsKey(view)) {
+                    fadingEdgeViews.put(view, true);
+                }
+                view.setHorizontalFadingEdgeEnabled(false);
+            }
+            return;
+        }
+
+        if (view instanceof ViewGroup || view.isClickable() || view.hasOnClickListeners()) return;
+
+        final boolean hasDrawable = view.getBackground() != null
+                || (view instanceof ImageView imageView && imageView.getDrawable() != null);
+        if (hasDrawable && view.getWidth() > 0 && view.getWidth() <= MAX_SCRIM_WIDTH
+                && view.getHeight() >= minHeight && view.getVisibility() == View.VISIBLE) {
+            if (!hiddenScrims.containsKey(view)) {
+                hiddenScrims.put(view, View.VISIBLE);
+            }
+            view.setVisibility(View.INVISIBLE);
         }
     }
 
