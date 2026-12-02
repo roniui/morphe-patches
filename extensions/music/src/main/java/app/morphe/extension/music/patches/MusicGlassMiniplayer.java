@@ -387,14 +387,7 @@ public final class MusicGlassMiniplayer {
         final boolean rtl = isRtl(miniplayer);
 
         View root = playerPage != null ? playerPage : miniplayer.getRootView();
-        for (int id : ARTWORKS) {
-            View artwork = id == 0 ? null : root.findViewById(id);
-            if (artwork != null && artwork.getWidth() > 0) {
-                fitArtwork(miniplayer, artwork, horizontalInset, rtl);
-                roundArtwork(artwork, getArtworkRadius(cardRadius, artworkPadding));
-                raiseArtworkAboveGlass(artwork);
-            }
-        }
+        styleArtworks(root, miniplayer, horizontalInset, cardRadius, rtl);
 
         updateSpinning();
 
@@ -410,6 +403,65 @@ public final class MusicGlassMiniplayer {
         View timeBar = getTimeBar(miniplayer);
         if (timeBar != null) {
             clipTimeBar(miniplayer, timeBar, horizontalInset + cardRadius);
+        }
+    }
+
+    private static void styleArtworks(
+            View root, View miniplayer, int horizontalInset, float cardRadius, boolean rtl) {
+        final float artworkRadius = getArtworkRadius(cardRadius, artworkPadding);
+        miniplayer.getLocationInWindow(miniplayerLocation);
+        final int miniLeft = miniplayerLocation[0];
+        final int miniTop = miniplayerLocation[1];
+        final int miniRight = miniLeft + miniplayer.getWidth();
+        final int miniBottom = miniTop + miniplayer.getHeight();
+        final int minArtworkSize = Math.round(miniplayer.getHeight() * 0.55f);
+        final int maxArtworkSize = miniplayer.getHeight() + Dim.dp(8);
+        final int rootWidth = root.getWidth();
+
+        styleArtworkView(root, miniplayer, horizontalInset, artworkRadius, rtl,
+                miniLeft, miniTop, miniRight, miniBottom, minArtworkSize, maxArtworkSize, rootWidth);
+    }
+
+    private static void styleArtworkView(
+            View view, View miniplayer, int horizontalInset, float artworkRadius, boolean rtl,
+            int miniLeft, int miniTop, int miniRight, int miniBottom,
+            int minArtworkSize, int maxArtworkSize, int rootWidth) {
+        final int id = view.getId();
+        if (isArtworkId(id)) {
+            if (view.getWidth() > 0) {
+                fitArtwork(miniplayer, view, horizontalInset, rtl);
+                roundArtwork(view, artworkRadius);
+                raiseArtworkAboveGlass(view);
+            }
+            return;
+        }
+
+        if (isButtonId(id)) return;
+
+        if (view instanceof ViewGroup group) {
+            for (int i = 0, count = group.getChildCount(); i < count; i++) {
+                styleArtworkView(group.getChildAt(i), miniplayer, horizontalInset, artworkRadius, rtl,
+                        miniLeft, miniTop, miniRight, miniBottom, minArtworkSize, maxArtworkSize, rootWidth);
+            }
+            return;
+        }
+
+        if (view instanceof ImageView imageView && imageView.getDrawable() != null) {
+            final int width = imageView.getWidth();
+            final int height = imageView.getHeight();
+            if (width >= minArtworkSize && width <= maxArtworkSize
+                    && height >= minArtworkSize && height <= maxArtworkSize
+                    && Math.abs(width - height) <= Dim.dp(8)) {
+                imageView.getLocationInWindow(location);
+                final int left = location[0];
+                final int top = location[1];
+                final int right = left + width;
+                final int bottom = top + height;
+                if (right >= miniLeft - rootWidth && left <= miniRight + rootWidth
+                        && top >= miniTop - Dim.dp(4) && bottom <= miniBottom + Dim.dp(4)) {
+                    roundArtwork(imageView, artworkRadius);
+                }
+            }
         }
     }
 
@@ -495,7 +547,12 @@ public final class MusicGlassMiniplayer {
     private static void roundArtwork(View artwork, float radius) {
         ViewOutlineProvider outline = artwork.getOutlineProvider();
         if (outline instanceof ArtworkOutline current) {
-            if (current.radius == radius && current.round == spinningArtwork) return;
+            if (current.radius == radius && current.round == spinningArtwork) {
+                if (!artwork.getClipToOutline()) {
+                    artwork.setClipToOutline(true);
+                }
+                return;
+            }
         } else {
             artworkOutlines.put(artwork, outline);
             artworkClips.put(artwork, artwork.getClipToOutline());
@@ -608,17 +665,26 @@ public final class MusicGlassMiniplayer {
         if (timeBar != null) timeBar.setClipBounds(null);
     }
 
+    private static boolean isArtworkId(int id) {
+        if (id == 0) return false;
+        for (int artworkId : ARTWORKS) {
+            if (id == artworkId) return true;
+        }
+        return false;
+    }
+
+    private static boolean isButtonId(int id) {
+        if (id == 0) return false;
+        for (int buttonId : BUTTONS) {
+            if (id == buttonId) return true;
+        }
+        return false;
+    }
+
     private static boolean isProtectedView(View view) {
         for (View current = view; current != null; ) {
             final int id = current.getId();
-            if (id != 0) {
-                for (int artworkId : ARTWORKS) {
-                    if (id == artworkId) return true;
-                }
-                for (int buttonId : BUTTONS) {
-                    if (id == buttonId) return true;
-                }
-            }
+            if (isArtworkId(id) || isButtonId(id)) return true;
             if (id == MINI_PLAYER || id == PLAYER_PAGE) break;
             ViewParent parent = current.getParent();
             current = parent instanceof View parentView ? parentView : null;
