@@ -84,7 +84,7 @@ public final class MusicGlassMiniplayer {
      */
     private static final int BUTTONS_END_ROOM = Dim.dp8;
     private static final int MIN_ARTWORK_RADIUS = Dim.dp(6);
-    private static final int MAX_SCRIM_WIDTH = Dim.dp(96);
+    private static final int MAX_SCRIM_WIDTH = Dim.dp(32);
     private static final long SPIN_MILLISECONDS = 10_000;
 
     /**
@@ -703,7 +703,7 @@ public final class MusicGlassMiniplayer {
 
         final int width = view.getWidth();
         final int height = view.getHeight();
-        if (width <= 0 || width > MAX_SCRIM_WIDTH || height < minHeight) return;
+        if (width <= 0 || width > MAX_SCRIM_WIDTH || height < minHeight || width >= height * 0.65f) return;
 
         view.getLocationInWindow(location);
         final int left = location[0];
