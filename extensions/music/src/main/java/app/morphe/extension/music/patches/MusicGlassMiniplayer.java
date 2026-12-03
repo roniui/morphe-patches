@@ -401,16 +401,13 @@ public final class MusicGlassMiniplayer {
         int buttonEdge = Integer.MIN_VALUE;
         for (int id : BUTTONS) {
             View button = id == 0 ? null : miniplayer.findViewById(id);
-            if (button != null) {
-                if (button.getTranslationX() != shift) {
-                    button.setTranslationX(shift);
-                }
-                if (button.getVisibility() == View.VISIBLE && button.getWidth() > 0) {
-                    button.getLocationInWindow(location);
-                    final int edge = rtl ? location[0] + button.getWidth() : location[0];
-                    if (buttonEdge == Integer.MIN_VALUE || (rtl ? edge > buttonEdge : edge < buttonEdge)) {
-                        buttonEdge = edge;
-                    }
+            if (button == null) continue;
+            if (button.getTranslationX() != shift) button.setTranslationX(shift);
+            if (button.getVisibility() == View.VISIBLE && button.getWidth() > 0) {
+                button.getLocationInWindow(location);
+                final int edge = rtl ? location[0] + button.getWidth() : location[0];
+                if (buttonEdge == Integer.MIN_VALUE || (rtl ? edge > buttonEdge : edge < buttonEdge)) {
+                    buttonEdge = edge;
                 }
             }
         }
@@ -418,12 +415,7 @@ public final class MusicGlassMiniplayer {
         if (playerPage == null) {
             View root = miniplayer.getRootView();
             for (int id : ARTWORKS) {
-                View artwork = id == 0 ? null : root.findViewById(id);
-                if (artwork != null && artwork.getWidth() > 0) {
-                    fitArtwork(miniplayer, artwork, horizontalInset, rtl);
-                    roundArtwork(artwork, artworkRadius);
-                    raiseArtworkAboveGlass(artwork);
-                }
+                if (id != 0) styleArtwork(miniplayer, root.findViewById(id), horizontalInset, artworkRadius, rtl);
             }
         }
 
@@ -439,6 +431,14 @@ public final class MusicGlassMiniplayer {
         }
     }
 
+    private static void styleArtwork(
+            View miniplayer, @Nullable View artwork, int horizontalInset, float artworkRadius, boolean rtl) {
+        if (artwork == null || artwork.getWidth() <= 0) return;
+        fitArtwork(miniplayer, artwork, horizontalInset, rtl);
+        roundArtwork(artwork, artworkRadius);
+        raiseArtworkAboveGlass(artwork);
+    }
+
     /**
      * Styles artworks (including swipeable carousel thumbnails), keeps track text clear of the
      * shifted buttons with a soft end fade, and hides horizontal text-fade scrims.
@@ -447,11 +447,7 @@ public final class MusicGlassMiniplayer {
             View view, View miniplayer, int horizontalInset, float artworkRadius, int buttonEdge, boolean rtl) {
         final int id = view.getId();
         if (contains(ARTWORKS, id)) {
-            if (view.getWidth() > 0) {
-                fitArtwork(miniplayer, view, horizontalInset, rtl);
-                roundArtwork(view, artworkRadius);
-                raiseArtworkAboveGlass(view);
-            }
+            styleArtwork(miniplayer, view, horizontalInset, artworkRadius, rtl);
             return;
         }
         if (contains(BUTTONS, id) || view instanceof TimeBar) return;
@@ -473,10 +469,11 @@ public final class MusicGlassMiniplayer {
         if (width <= 0 || height <= 0) return;
 
         view.getLocationInWindow(location);
-        final int miniLeft = miniplayerLocation[0];
-        final int miniTop = miniplayerLocation[1];
         final int miniHeight = miniplayer.getHeight();
-        if (location[1] < miniTop - Dim.dp(4) || location[1] + height > miniTop + miniHeight + Dim.dp(4)) return;
+        if (location[1] < miniplayerLocation[1] - Dim.dp(4)
+                || location[1] + height > miniplayerLocation[1] + miniHeight + Dim.dp(4)) {
+            return;
+        }
 
         if (view instanceof TextView textView) {
             styleTrackText(textView, buttonEdge, rtl);
@@ -492,8 +489,8 @@ public final class MusicGlassMiniplayer {
             if (width >= minSize && width <= maxSize
                     && height >= minSize && height <= maxSize
                     && Math.abs(width - height) <= Dim.dp(8)
-                    && location[0] + width >= miniLeft - screenWidth
-                    && location[0] <= miniLeft + miniplayer.getWidth() + screenWidth) {
+                    && location[0] + width >= miniplayerLocation[0] - screenWidth
+                    && location[0] <= miniplayerLocation[0] + miniplayer.getWidth() + screenWidth) {
                 roundArtwork(imageView, artworkRadius);
                 return;
             }
@@ -502,12 +499,9 @@ public final class MusicGlassMiniplayer {
         if (width <= MAX_SCRIM_WIDTH
                 && height >= miniHeight / 2
                 && width < height * 0.65f
-                && location[0] + width > miniLeft
-                && location[0] < miniLeft + miniplayer.getWidth()
-                && (view.getBackground() != null
-                        || view.getForeground() != null
-                        || (view instanceof ImageView imageView && imageView.getDrawable() != null)
-                        || view.getClass() != View.class)) {
+                && location[0] + width > miniplayerLocation[0]
+                && location[0] < miniplayerLocation[0] + miniplayer.getWidth()
+                && (view.getBackground() != null || view.getForeground() != null || view.getClass() != View.class)) {
             hideScrimOverlay(view);
         }
     }
@@ -529,25 +523,17 @@ public final class MusicGlassMiniplayer {
         int left = state[0];
         int right = state[2];
         if (buttonEdge != Integer.MIN_VALUE) {
-            if (rtl) {
-                final int unpaddedLeft = location[0] + state[0];
-                if (location[0] + textView.getWidth() > buttonEdge) {
-                    left = Math.max(state[0], buttonEdge - unpaddedLeft + Dim.dp(2));
-                }
-            } else {
-                final int unpaddedRight = location[0] + textView.getWidth() - state[2];
-                if (location[0] < buttonEdge) {
-                    right = Math.max(state[2], unpaddedRight - buttonEdge + Dim.dp(2));
-                }
+            if (rtl && location[0] + textView.getWidth() > buttonEdge) {
+                left = Math.max(state[0], buttonEdge - (location[0] + state[0]) + Dim.dp(2));
+            } else if (!rtl && location[0] < buttonEdge) {
+                right = Math.max(state[2], (location[0] + textView.getWidth() - state[2]) - buttonEdge + Dim.dp(2));
             }
         }
         if (textView.getPaddingLeft() != left || textView.getPaddingRight() != right) {
             textView.setPadding(left, state[1], right, state[3]);
         }
 
-        if (!textView.isHorizontalFadingEdgeEnabled()) {
-            textView.setHorizontalFadingEdgeEnabled(true);
-        }
+        if (!textView.isHorizontalFadingEdgeEnabled()) textView.setHorizontalFadingEdgeEnabled(true);
         if (textView.getHorizontalFadingEdgeLength() != TEXT_FADE_LENGTH) {
             textView.setFadingEdgeLength(TEXT_FADE_LENGTH);
         }
@@ -636,9 +622,7 @@ public final class MusicGlassMiniplayer {
         ViewOutlineProvider outline = artwork.getOutlineProvider();
         if (outline instanceof ArtworkOutline current) {
             if (current.radius == radius && current.round == spinningArtwork) {
-                if (!artwork.getClipToOutline()) {
-                    artwork.setClipToOutline(true);
-                }
+                if (!artwork.getClipToOutline()) artwork.setClipToOutline(true);
                 return;
             }
         } else {
@@ -732,9 +716,7 @@ public final class MusicGlassMiniplayer {
         }
         hiddenScrims.clear();
 
-        for (View view : fadingEdgeViews.keySet()) {
-            view.setHorizontalFadingEdgeEnabled(true);
-        }
+        for (View view : fadingEdgeViews.keySet()) view.setHorizontalFadingEdgeEnabled(true);
         fadingEdgeViews.clear();
 
         for (Map.Entry<TextView, int[]> entry : textStates.entrySet()) {
@@ -763,21 +745,15 @@ public final class MusicGlassMiniplayer {
     private static void hideScrim(View miniplayer) {
         if (MINIPLAYER_SCRIM == 0) return;
         View scrim = miniplayer.getRootView().findViewById(MINIPLAYER_SCRIM);
-        if (scrim != null) {
-            hideScrimOverlay(scrim);
-        }
+        if (scrim != null) hideScrimOverlay(scrim);
     }
 
     private static void hideScrimOverlay(View view) {
         if (!hiddenScrims.containsKey(view)) {
             hiddenScrims.put(view, new float[]{view.getVisibility(), view.getAlpha()});
         }
-        if (view.getVisibility() != View.INVISIBLE) {
-            view.setVisibility(View.INVISIBLE);
-        }
-        if (view.getAlpha() != 0f) {
-            view.setAlpha(0f);
-        }
+        if (view.getVisibility() != View.INVISIBLE) view.setVisibility(View.INVISIBLE);
+        if (view.getAlpha() != 0f) view.setAlpha(0f);
     }
 
     /**
