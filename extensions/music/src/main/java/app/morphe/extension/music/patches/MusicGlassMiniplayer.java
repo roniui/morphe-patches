@@ -126,6 +126,7 @@ public final class MusicGlassMiniplayer {
     private static final Map<Drawable, Integer> fadedBackgrounds = new WeakHashMap<>();
     private static final Map<View, float[]> hiddenScrims = new WeakHashMap<>();
     private static final Map<View, Boolean> fadingEdgeViews = new WeakHashMap<>();
+    private static final Map<TextView, int[]> textPaddings = new WeakHashMap<>();
     private static WeakReference<View> clippedTimeBar = new WeakReference<>(null);
     private static final Map<View, Boolean> movedArtworks = new WeakHashMap<>();
     private static WeakReference<View> currentPlayerPage = new WeakReference<>(null);
@@ -427,7 +428,8 @@ public final class MusicGlassMiniplayer {
     }
 
     /**
-     * Styles artworks (including swipeable carousel thumbnails) and hides horizontal text-fade scrims.
+     * Styles artworks (including swipeable carousel thumbnails), keeps track text clear of the
+     * shifted buttons, and hides horizontal text-fade scrims.
      */
     private static void styleContents(
             View view, View miniplayer, int horizontalInset, float artworkRadius, boolean rtl) {
@@ -454,8 +456,6 @@ public final class MusicGlassMiniplayer {
             return;
         }
 
-        if (view instanceof TextView || view.isClickable() || view.hasOnClickListeners()) return;
-
         final int width = view.getWidth();
         final int height = view.getHeight();
         if (width <= 0 || height <= 0) return;
@@ -465,6 +465,13 @@ public final class MusicGlassMiniplayer {
         final int miniTop = miniplayerLocation[1];
         final int miniHeight = miniplayer.getHeight();
         if (location[1] < miniTop - Dim.dp(4) || location[1] + height > miniTop + miniHeight + Dim.dp(4)) return;
+
+        if (view instanceof TextView textView) {
+            padTrackText(textView, horizontalInset + BUTTONS_END_ROOM + Dim.dp(4), rtl);
+            return;
+        }
+
+        if (view.isClickable() || view.hasOnClickListeners()) return;
 
         if (view instanceof ImageView imageView && imageView.getDrawable() != null) {
             final int minSize = Math.round(miniHeight * 0.55f);
@@ -490,6 +497,25 @@ public final class MusicGlassMiniplayer {
                         || (view instanceof ImageView imageView && imageView.getDrawable() != null)
                         || view.getClass() != View.class)) {
             hideScrimOverlay(view);
+        }
+    }
+
+    private static void padTrackText(TextView textView, int endInset, boolean rtl) {
+        int[] padding = textPaddings.get(textView);
+        if (padding == null) {
+            padding = new int[]{
+                    textView.getPaddingLeft(),
+                    textView.getPaddingTop(),
+                    textView.getPaddingRight(),
+                    textView.getPaddingBottom()
+            };
+            textPaddings.put(textView, padding);
+        }
+
+        final int left = rtl ? padding[0] + endInset : padding[0];
+        final int right = rtl ? padding[2] : padding[2] + endInset;
+        if (textView.getPaddingLeft() != left || textView.getPaddingRight() != right) {
+            textView.setPadding(left, padding[1], right, padding[3]);
         }
     }
 
@@ -676,6 +702,12 @@ public final class MusicGlassMiniplayer {
             view.setHorizontalFadingEdgeEnabled(true);
         }
         fadingEdgeViews.clear();
+
+        for (Map.Entry<TextView, int[]> entry : textPaddings.entrySet()) {
+            int[] padding = entry.getValue();
+            entry.getKey().setPadding(padding[0], padding[1], padding[2], padding[3]);
+        }
+        textPaddings.clear();
 
         updateSpinning();
 
