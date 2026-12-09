@@ -583,8 +583,32 @@ public final class MusicGlassMiniplayer {
         mergedOffset = offset;
         shiftDown(miniplayer, offset);
 
-        // The buttons stay away from the rounded end of the card (right in LTR, left in RTL).
-        final float shift = (rtl ? 1f : -1f) * (horizontalInset + BUTTONS_END_ROOM);
+        // Align the outermost visible button with the trailing edge of the card, balanced with artworkPadding.
+        int unshiftedButtonsEdge = Integer.MIN_VALUE;
+        for (int id : BUTTONS) {
+            View button = id == 0 ? null : miniplayer.findViewById(id);
+            if (button == null || button.getVisibility() != View.VISIBLE || button.getWidth() <= 0) continue;
+            button.getLocationInWindow(location);
+            final float unshiftedX = location[0] - button.getTranslationX();
+            final int edge = Math.round(rtl ? unshiftedX : unshiftedX + button.getWidth());
+            if (unshiftedButtonsEdge == Integer.MIN_VALUE
+                    || (rtl ? edge < unshiftedButtonsEdge : edge > unshiftedButtonsEdge)) {
+                unshiftedButtonsEdge = edge;
+            }
+        }
+
+        miniplayer.getLocationInWindow(miniplayerLocation);
+        final int endInset = Math.max(0, artworkPadding - Dim.dp4);
+        final float shift;
+        if (unshiftedButtonsEdge != Integer.MIN_VALUE) {
+            final int cardEdge = rtl
+                    ? miniplayerLocation[0] + horizontalInset + endInset
+                    : miniplayerLocation[0] + miniplayer.getWidth() - horizontalInset - endInset;
+            shift = cardEdge - unshiftedButtonsEdge;
+        } else {
+            shift = (rtl ? 1f : -1f) * (horizontalInset + BUTTONS_END_ROOM);
+        }
+
         int buttonEdge = Integer.MIN_VALUE;
         for (int id : BUTTONS) {
             View button = id == 0 ? null : miniplayer.findViewById(id);
