@@ -9,6 +9,7 @@
 package app.morphe.extension.shared.ui.glass;
 
 import android.animation.ValueAnimator;
+import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -21,7 +22,9 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.RippleDrawable;
 import android.view.View;
+import android.view.ViewParent;
 import android.view.animation.DecelerateInterpolator;
 
 import androidx.annotation.ColorInt;
@@ -120,6 +123,18 @@ public final class GlassCapsuleDrawable extends Drawable {
         }
     }
 
+    /**
+     * Supplies the selected button indicator bounds and corner radius for a navigation button.
+     */
+    @FunctionalInterface
+    public interface IndicatorSupplier {
+        /**
+         * Sets {@code out} to the bounds of the indicator for {@code button} in {@code button}'s
+         * local coordinates, and returns its corner radius, or a negative value if unavailable.
+         */
+        float getIndicator(View button, RectF out);
+    }
+
     private static final int STYLE_UNKNOWN = -1;
     private static final int STYLE_LIGHT = 0;
     private static final int STYLE_DARK = 1;
@@ -137,6 +152,9 @@ public final class GlassCapsuleDrawable extends Drawable {
      */
     private static final float RIM_WIDTH = Dim.dp(1.5f);
     private static final float BEVEL_WIDTH = Dim.dp1;
+
+    private static final int RIPPLE_COLOR_DARK = 0x33FFFFFF;
+    private static final int RIPPLE_COLOR_LIGHT = 0x1F000000;
 
     /**
      * The view the drawable is the background of.
@@ -344,6 +362,13 @@ public final class GlassCapsuleDrawable extends Drawable {
             hsv[2] = Math.max(0.50f, Math.min(0.80f, hsv[2]));
         }
         return Color.HSVToColor(hsv);
+    }
+
+    /**
+     * @return If the capsule currently uses a dark style.
+     */
+    public boolean isDark() {
+        return style == STYLE_UNKNOWN ? Utils.isDarkModeEnabled() : style != STYLE_LIGHT;
     }
 
     /**
@@ -642,6 +667,45 @@ public final class GlassCapsuleDrawable extends Drawable {
     }
 
     /**
+     * Computes the selected button indicator bounds for {@code button} in {@code button}'s local
+     * coordinates, used to clip button touch ripples to the indicator shape.
+     *
+     * @return The indicator corner radius, or a negative value if unavailable.
+     */
+    public float getButtonIndicator(View button, RectF out) {
+        if (capsule.width() <= 0 || capsule.height() <= 0) {
+            host.getCapsule(getBounds(), capsule);
+            if (capsule.width() <= 0 || capsule.height() <= 0) return -1f;
+        }
+
+        final float buttonLeft = host.getTabLeft(button, view);
+        if (Float.isNaN(buttonLeft)) return -1f;
+
+        float buttonTop = 0f;
+        View current = button;
+        while (current != view) {
+            buttonTop += current.getTop() + current.getTranslationY();
+            ViewParent parent = current.getParent();
+            if (!(parent instanceof View parentView)) {
+                int[] buttonLoc = new int[2];
+                int[] viewLoc = new int[2];
+                button.getLocationInWindow(buttonLoc);
+                view.getLocationInWindow(viewLoc);
+                buttonTop = buttonLoc[1] - viewLoc[1];
+                break;
+            }
+            current = parentView;
+        }
+
+        final float indicatorTop = Math.max(capsule.top, host.getIndicatorTop(capsule));
+        getIndicatorBounds(buttonLeft, button.getWidth(), capsule, indicatorTop, out);
+        if (out.width() <= 0 || out.height() <= 0) return -1f;
+
+        out.offset(-buttonLeft, -buttonTop);
+        return getIndicatorRadius(host.getCornerRadius(capsule), out.height());
+    }
+
+    /**
      * The selected button indicator of a button, also used for the touch feedback of the buttons.
      *
      * @param tabLeft  The left of the button, in the coordinates of the capsule.
@@ -666,6 +730,57 @@ public final class GlassCapsuleDrawable extends Drawable {
      */
     public static float getIndicatorRadius(float capsuleRadius, float indicatorHeight) {
         return Math.max(0, Math.min(indicatorHeight / 2, capsuleRadius - INDICATOR_INSET));
+    }
+
+    /**
+     * Touch feedback ripple clipped to the selected button indicator bounds.
+     */
+    public static final class ButtonRipple extends RippleDrawable {
+        public final boolean dark;
+
+        public ButtonRipple(View button, IndicatorSupplier indicator, boolean dark) {
+            super(ColorStateList.valueOf(dark ? RIPPLE_COLOR_DARK : RIPPLE_COLOR_LIGHT),
+                    null, new IndicatorMask(button, indicator));
+            this.dark = dark;
+        }
+    }
+
+    private static final class IndicatorMask extends Drawable {
+        private final View button;
+        private final IndicatorSupplier indicator;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+
+        IndicatorMask(View button, IndicatorSupplier indicator) {
+            this.button = button;
+            this.indicator = indicator;
+            paint.setColor(Color.WHITE);
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas) {
+            Rect bounds = getBounds();
+            final float radius = indicator.getIndicator(button, rect);
+            if (radius < 0 || rect.width() <= 0 || rect.height() <= 0) {
+                canvas.drawRect(bounds, paint);
+                return;
+            }
+            rect.offset(bounds.left, bounds.top);
+            canvas.drawRoundRect(rect, radius, radius, paint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+        }
+
+        @Override
+        public void setColorFilter(@Nullable ColorFilter colorFilter) {
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
     }
 
     @Override
