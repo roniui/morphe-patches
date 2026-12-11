@@ -50,7 +50,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.IdentityHashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -530,6 +529,9 @@ public final class GlassMenusPatch {
          */
         private boolean laidOut;
         private final ViewTreeObserver.OnGlobalLayoutListener layoutListener = () -> laidOut = true;
+        private final ViewTreeObserver.OnWindowFocusChangeListener focusListener = hasFocus -> {
+            if (hasFocus) onWindowShownAgain();
+        };
         /**
          * When the menu was attached. Litho is checked on every frame right after, so the menu is not shown
          * opaque before the glass, and then less often.
@@ -640,6 +642,7 @@ public final class GlassMenusPatch {
                 attachedTime = SystemClock.uptimeMillis();
                 view.getViewTreeObserver().addOnPreDrawListener(this);
                 view.getViewTreeObserver().addOnGlobalLayoutListener(layoutListener);
+                view.getViewTreeObserver().addOnWindowFocusChangeListener(focusListener);
                 if (Logger.isDebugEnabled()) {
                     view.postDelayed(this::logViewTree, 800);
                 }
@@ -653,6 +656,7 @@ public final class GlassMenusPatch {
             try {
                 view.getViewTreeObserver().removeOnPreDrawListener(this);
                 view.getViewTreeObserver().removeOnGlobalLayoutListener(layoutListener);
+                view.getViewTreeObserver().removeOnWindowFocusChangeListener(focusListener);
                 for (Drawable drawable : hiddenDrawables) {
                     drawable.setColorFilter(null);
                 }
@@ -701,7 +705,7 @@ public final class GlassMenusPatch {
          * and shown again, as the underlying surface blur is lost when the window surface is destroyed.
          */
         private void onWindowShownAgain() {
-            if (recreatingBlur) return;
+            if (recreatingBlur || !view.isAttachedToWindow()) return;
             recreatingBlur = true;
             try {
                 if (blur != null) {
