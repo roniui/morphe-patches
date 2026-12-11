@@ -50,7 +50,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.IdentityHashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -530,6 +529,9 @@ public final class GlassMenusPatch {
          */
         private boolean laidOut;
         private final ViewTreeObserver.OnGlobalLayoutListener layoutListener = () -> laidOut = true;
+        private final ViewTreeObserver.OnWindowFocusChangeListener focusListener = hasFocus -> {
+            if (hasFocus) onWindowShownAgain();
+        };
         /**
          * When the menu was attached. Litho is checked on every frame right after, so the menu is not shown
          * opaque before the glass, and then less often.
@@ -545,6 +547,7 @@ public final class GlassMenusPatch {
         @Nullable
         private WindowManager windowManager;
         private boolean blurEnabled;
+        private boolean recreatingBlur;
         private boolean roundBottom = true;
         private boolean roundTop = true;
         private final int[] location = new int[2];
@@ -639,6 +642,7 @@ public final class GlassMenusPatch {
                 attachedTime = SystemClock.uptimeMillis();
                 view.getViewTreeObserver().addOnPreDrawListener(this);
                 view.getViewTreeObserver().addOnGlobalLayoutListener(layoutListener);
+                view.getViewTreeObserver().addOnWindowFocusChangeListener(focusListener);
                 if (Logger.isDebugEnabled()) {
                     view.postDelayed(this::logViewTree, 800);
                 }
@@ -652,6 +656,7 @@ public final class GlassMenusPatch {
             try {
                 view.getViewTreeObserver().removeOnPreDrawListener(this);
                 view.getViewTreeObserver().removeOnGlobalLayoutListener(layoutListener);
+                view.getViewTreeObserver().removeOnWindowFocusChangeListener(focusListener);
                 for (Drawable drawable : hiddenDrawables) {
                     drawable.setColorFilter(null);
                 }
@@ -681,9 +686,47 @@ public final class GlassMenusPatch {
             if (blur != null) drawables.add(blur);
             drawables.add(appBackdrop);
             drawables.add(tint);
-            layers = new LayerDrawable(drawables.toArray(new Drawable[0]));
+            layers = new LayerDrawable(drawables.toArray(new Drawable[0])) {
+                @Override
+                public boolean setVisible(boolean visible, boolean restart) {
+                    final boolean changed = super.setVisible(visible, restart);
+                    if (changed && visible && view.isAttachedToWindow()) {
+                        onWindowShownAgain();
+                    }
+                    return changed;
+                }
+            };
             setLayerInsets();
             view.setBackground(layers);
+        }
+
+        /**
+         * Recreates the window blur drawable after the window was hidden (such as when the app was minimized)
+         * and shown again, as the underlying surface blur is lost when the window surface is destroyed.
+         */
+        private void onWindowShownAgain() {
+            if (recreatingBlur || !view.isAttachedToWindow()) return;
+            recreatingBlur = true;
+            try {
+                if (blur != null) {
+                    Drawable recreated = BlurRegion.create(view);
+                    if (recreated != null) {
+                        blur = recreated;
+                        setBackgroundLayers();
+                        BlurRegion.setBlurRadius(blur, blurEnabled ? blurRadiusPx() : 0);
+                        updateCorners(true);
+                    }
+                }
+                if (windowManager != null && !BlurRegion.isSamsungWindowBlurSupported()) {
+                    onSystemBlurEnabledChanged(windowManager.isCrossWindowBlurEnabled());
+                }
+                appBackdrop.refresh();
+                view.invalidate();
+            } catch (Throwable ex) {
+                Logger.printException(() -> "GlassSurface onWindowShownAgain failure", ex);
+            } finally {
+                recreatingBlur = false;
+            }
         }
 
         private void setLayerInsets() {
@@ -705,7 +748,7 @@ public final class GlassMenusPatch {
             panel.setEmpty();
             Drawable largest = null;
             long largestArea = 0;
-            Iterator<Map.Entry<Drawable, View>> iterator = panelFills.entrySet().iterator();
+            var iterator = panelFills.entrySet().iterator();
             while (iterator.hasNext()) {
                 Map.Entry<Drawable, View> entry = iterator.next();
                 Drawable drawable = entry.getKey();
