@@ -744,7 +744,7 @@ public final class GlassMenusPatch {
             panel.setEmpty();
             Drawable largest = null;
             long largestArea = 0;
-            Iterator> iterator = panelFills.entrySet().iterator();
+            var iterator = panelFills.entrySet().iterator();
             while (iterator.hasNext()) {
                 Map.Entry<Drawable, View> entry = iterator.next();
                 Drawable drawable = entry.getKey();
