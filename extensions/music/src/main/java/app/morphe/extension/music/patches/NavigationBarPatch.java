@@ -34,6 +34,7 @@ import androidx.annotation.Nullable;
 
 import com.google.protobuf.MessageLite;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -89,6 +90,18 @@ public class NavigationBarPatch {
      */
     private static final String DOWNLOADS_LABEL_STRING_NAME = "morphe_change_start_page_entry_downloads";
 
+    private static final int ICON_VIEW_ID = ResourceUtils.getIdIdentifier("icon");
+
+    private static final int FILLED_DOWNLOAD_ICON_ID =
+            ResourceUtils.getDrawableIdentifier("yt_fill_download_white_24");
+
+    private static WeakReference<View> downloadsTabView = new WeakReference<>(null);
+    private static WeakReference<ImageView> downloadsTabIcon = new WeakReference<>(null);
+    private static WeakReference<ImageView> libraryTabIcon = new WeakReference<>(null);
+    private static WeakReference<Object> navigationIconsController = new WeakReference<>(null);
+    private static String lastActiveBrowseId = "";
+    private static boolean downloadsPageActive;
+
     private static final boolean SHOW_NAVIGATION_BAR_SETTINGS_BUTTON = Settings.SHOW_NAVIGATION_BAR_SETTINGS_BUTTON.get();
 
     /**
@@ -142,6 +155,120 @@ public class NavigationBarPatch {
     @SuppressWarnings("SameParameterValue")
     private static Object createNavigationButton(String browseId, String label, int iconType) {
         throw new UnsupportedOperationException();
+    }
+
+    /**
+     * Method is modified during patching to refresh the navigation bar button icons.
+     */
+    private static void updateNavigationButtonIcons(Object controller, String activeBrowseId) {
+        throw new UnsupportedOperationException();
+    }
+
+    /**
+     * Injection point.
+     * Tracks the Downloads and Library tabs so active selection shifts to Downloads only when
+     * the Downloads button is shown in the navigation bar.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    public static void setNavigationDownloadsButton(View view) {
+        final boolean isDownloads = YTIconType.OFFLINE_DOWNLOAD.name().equals(lastYTNavigationEnumName);
+        final boolean isLibrary = "LIBRARY_MUSIC".equals(lastYTNavigationEnumName)
+                || "TAB_BOOKMARK".equals(lastYTNavigationEnumName);
+        if (!isDownloads && !isLibrary) {
+            return;
+        }
+
+        ImageView icon = ICON_VIEW_ID == 0 ? null : view.findViewById(ICON_VIEW_ID);
+        if (isDownloads) {
+            downloadsTabView = new WeakReference<>(view);
+            downloadsTabIcon = new WeakReference<>(icon);
+        } else {
+            libraryTabIcon = new WeakReference<>(icon);
+        }
+
+        view.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP
+                    && event.getX() >= 0 && event.getX() < v.getWidth()
+                    && event.getY() >= 0 && event.getY() < v.getHeight()) {
+                setDownloadsPageActive(isDownloads);
+            }
+            return false;
+        });
+    }
+
+    /**
+     * Injection point.
+     */
+    public static void onNavigationButtonIconsUpdated(Object controller, @Nullable String activeBrowseId) {
+        navigationIconsController = new WeakReference<>(controller);
+        if (activeBrowseId != null) {
+            lastActiveBrowseId = activeBrowseId;
+            if (!"FEmusic_library_landing".equals(activeBrowseId)
+                    && !DOWNLOADS_BUTTON_BROWSE_ID.equals(activeBrowseId)) {
+                downloadsPageActive = false;
+            }
+        }
+    }
+
+    /**
+     * Injection point.
+     */
+    public static void onOfflinePageShown() {
+        setDownloadsPageActive(true);
+    }
+
+    /**
+     * Injection point.
+     */
+    public static void onNonOfflinePageShown() {
+        setDownloadsPageActive(false);
+    }
+
+    private static void setDownloadsPageActive(boolean active) {
+        if (downloadsPageActive == active) return;
+        downloadsPageActive = active;
+
+        Object controller = navigationIconsController.get();
+        if (controller != null && !lastActiveBrowseId.isEmpty()) {
+            try {
+                updateNavigationButtonIcons(controller, lastActiveBrowseId);
+            } catch (Exception ex) {
+                Logger.printException(() -> "updateNavigationButtonIcons failure", ex);
+            }
+        }
+    }
+
+    private static boolean isDownloadsSelected() {
+        if (!downloadsPageActive) return false;
+        View downloadsTab = downloadsTabView.get();
+        return downloadsTab != null && downloadsTab.getVisibility() == View.VISIBLE;
+    }
+
+    /**
+     * Injection point.
+     * Shifts selection from Library to Downloads when Downloads is open and visible in the bar.
+     */
+    public static boolean overrideNavigationButtonSelected(ImageView icon, boolean selected) {
+        if (!isDownloadsSelected()) {
+            return selected;
+        }
+        if (icon == downloadsTabIcon.get()) {
+            return true;
+        }
+        if (icon == libraryTabIcon.get()) {
+            return false;
+        }
+        return selected;
+    }
+
+    /**
+     * Injection point.
+     * Sets the filled download icon when the Downloads navigation button is selected.
+     */
+    public static void setDownloadsNavigationButtonIcon(ImageView icon, boolean selected) {
+        if (selected && FILLED_DOWNLOAD_ICON_ID != 0 && icon == downloadsTabIcon.get()) {
+            icon.setImageResource(FILLED_DOWNLOAD_ICON_ID);
+        }
     }
 
     /**
