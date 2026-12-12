@@ -203,8 +203,9 @@ public class NavigationBarPatch {
         navigationIconsController = new WeakReference<>(controller);
         if (activeBrowseId != null) {
             lastActiveBrowseId = activeBrowseId;
-            if (!"FEmusic_library_landing".equals(activeBrowseId)
-                    && !DOWNLOADS_BUTTON_BROWSE_ID.equals(activeBrowseId)) {
+            if (DOWNLOADS_BUTTON_BROWSE_ID.equals(activeBrowseId)) {
+                downloadsPageActive = true;
+            } else if (!"FEmusic_library_landing".equals(activeBrowseId)) {
                 downloadsPageActive = false;
             }
         }
@@ -239,7 +240,9 @@ public class NavigationBarPatch {
     }
 
     private static boolean isDownloadsSelected() {
-        if (!downloadsPageActive) return false;
+        if (!downloadsPageActive || !Settings.SHOW_NAVIGATION_BAR_DOWNLOADS_BUTTON.get()) {
+            return false;
+        }
         View downloadsTab = downloadsTabView.get();
         return downloadsTab != null && downloadsTab.getVisibility() == View.VISIBLE;
     }
@@ -265,8 +268,8 @@ public class NavigationBarPatch {
      * Injection point.
      * Sets the filled download icon when the Downloads navigation button is selected.
      */
-    public static void setDownloadsNavigationButtonIcon(ImageView icon, boolean selected) {
-        if (selected && FILLED_DOWNLOAD_ICON_ID != 0 && icon == downloadsTabIcon.get()) {
+    public static void setDownloadsNavigationButtonIcon(ImageView icon) {
+        if (FILLED_DOWNLOAD_ICON_ID != 0 && icon == downloadsTabIcon.get() && isDownloadsSelected()) {
             icon.setImageResource(FILLED_DOWNLOAD_ICON_ID);
         }
     }
