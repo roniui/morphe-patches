@@ -26,11 +26,13 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import app.morphe.extension.music.patches.NavigationBarPatch;
 import app.morphe.extension.music.patches.NavigationBarPatch.NavButtonInfo;
 import app.morphe.extension.music.settings.Settings;
+import app.morphe.extension.shared.settings.preference.AbstractPreferenceFragment;
 import app.morphe.extension.shared.theme.ThemeUtils;
 import app.morphe.extension.shared.ui.CustomDialog;
 
@@ -89,11 +91,13 @@ public class NavigationButtonsOrderPreference extends Preference {
         listLayout.setPadding(dpToPx(context, 8), dpToPx(context, 4), dpToPx(context, 8), dpToPx(context, 4));
         scrollView.addView(listLayout);
 
+        List<LinearLayout> orderedRows = new ArrayList<>(buttons.size());
         for (NavButtonInfo info : buttons) {
             LinearLayout row = createRow(
                     context,
                     info,
                     listLayout,
+                    orderedRows,
                     scrollView,
                     textColor,
                     rowBgColor,
@@ -103,6 +107,7 @@ public class NavigationButtonsOrderPreference extends Preference {
                     rowPaddingH,
                     rowPaddingV
             );
+            orderedRows.add(row);
             listLayout.addView(row);
         }
 
@@ -111,20 +116,29 @@ public class NavigationButtonsOrderPreference extends Preference {
                 .setTitle(title != null ? title.toString() : str("morphe_music_navigation_buttons_order_title"))
                 .addContent(scrollView)
                 .setOkButton(str("morphe_music_navigation_buttons_order_save"), () -> {
-                    List<String> orderedIds = new ArrayList<>(listLayout.getChildCount());
-                    for (int i = 0; i < listLayout.getChildCount(); i++) {
-                        Object tag = listLayout.getChildAt(i).getTag();
+                    List<String> orderedIds = new ArrayList<>(orderedRows.size());
+                    for (LinearLayout row : orderedRows) {
+                        Object tag = row.getTag();
                         if (tag instanceof NavButtonInfo info) {
                             orderedIds.add(info.id());
                         }
                     }
-                    Settings.NAVIGATION_BUTTONS_ORDER.save(String.join(",", orderedIds));
+                    String newOrder = String.join(",", orderedIds);
+                    boolean changed = !newOrder.equals(Settings.NAVIGATION_BUTTONS_ORDER.get());
+                    Settings.NAVIGATION_BUTTONS_ORDER.save(newOrder);
                     updateSummary();
+                    if (changed) {
+                        AbstractPreferenceFragment.showRestartDialog(context);
+                    }
                 })
                 .setCancelButton()
                 .setNeutralButton(str("morphe_music_navigation_buttons_order_reset"), () -> {
+                    boolean wasCustom = !Settings.NAVIGATION_BUTTONS_ORDER.isSetToDefault();
                     Settings.NAVIGATION_BUTTONS_ORDER.resetToDefault();
                     updateSummary();
+                    if (wasCustom) {
+                        AbstractPreferenceFragment.showRestartDialog(context);
+                    }
                 })
                 .show();
     }
@@ -134,6 +148,7 @@ public class NavigationButtonsOrderPreference extends Preference {
             Context context,
             NavButtonInfo info,
             LinearLayout parent,
+            List<LinearLayout> orderedRows,
             ScrollView scrollView,
             int textColor,
             int normalBgColor,
@@ -179,41 +194,94 @@ public class NavigationButtonsOrderPreference extends Preference {
         handle.setLayoutParams(handleParams);
         row.addView(handle);
 
-        final float[] dragOffsetY = new float[1];
+        final float[] dragState = new float[3]; // [0] = startRawY, [1] = baseTop, [2] = initialTop
+        final int[] initialTops = new int[16];
+
         row.setOnTouchListener((v, event) -> {
+            int count = orderedRows.size();
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN -> {
                     scrollView.requestDisallowInterceptTouchEvent(true);
-                    dragOffsetY[0] = event.getRawY() - v.getTop();
-                    v.setZ(dpToPx(context, 4));
+                    dragState[0] = event.getRawY();
+                    dragState[1] = count > 0 ? parent.getChildAt(0).getTop() : 0f;
+                    dragState[2] = v.getTop();
+
+                    for (int i = 0; i < count && i < initialTops.length; i++) {
+                        View child = parent.getChildAt(i);
+                        child.animate().cancel();
+                        child.setTranslationY(0f);
+                        initialTops[i] = child.getTop();
+                    }
+
+                    v.setZ(dpToPx(context, 6));
+                    v.animate().scaleX(1.02f).scaleY(1.02f).setDuration(120).start();
                     background.setColor(activeBgColor);
                     return true;
                 }
                 case MotionEvent.ACTION_MOVE -> {
-                    float newTop = event.getRawY() - dragOffsetY[0];
-                    v.setTranslationY(newTop - v.getTop());
+                    float totalHeight = 0f;
+                    for (LinearLayout item : orderedRows) {
+                        totalHeight += item.getHeight() + margin * 2f;
+                    }
+                    float minTranslation = dragState[1] - dragState[2];
+                    float maxTranslation = (dragState[1] + totalHeight - v.getHeight() - margin * 2f) - dragState[2];
+                    float deltaY = Math.max(minTranslation, Math.min(maxTranslation, event.getRawY() - dragState[0]));
+                    v.setTranslationY(deltaY);
 
-                    float rowCenterY = newTop + v.getHeight() / 2f;
-                    int currentIndex = parent.indexOfChild(v);
-                    for (int i = 0; i < parent.getChildCount(); i++) {
-                        if (i == currentIndex) continue;
-                        View other = parent.getChildAt(i);
-                        float otherCenterY = other.getTop() + other.getHeight() / 2f;
-                        if ((i < currentIndex && rowCenterY < otherCenterY)
-                                || (i > currentIndex && rowCenterY > otherCenterY)) {
-                            parent.removeViewAt(currentIndex);
-                            parent.addView(v, i);
-                            parent.requestLayout();
-                            break;
-                        }
+                    float draggedCenterY = dragState[2] + deltaY + v.getHeight() / 2f;
+                    int currentSlot = orderedRows.indexOf(row);
+
+                    // Move up across as many slots as the finger crossed.
+                    while (currentSlot > 0) {
+                        LinearLayout above = orderedRows.get(currentSlot - 1);
+                        float aboveCenterY = slotTopFor(orderedRows, currentSlot - 1, dragState[1], margin)
+                                + above.getHeight() / 2f;
+                        if (draggedCenterY >= aboveCenterY) break;
+
+                        Collections.swap(orderedRows, currentSlot, currentSlot - 1);
+                        animateRowToSlot(above, parent.indexOfChild(above), currentSlot, orderedRows,
+                                initialTops, dragState[1], margin);
+                        currentSlot--;
+                    }
+
+                    // Move down across as many slots as the finger crossed.
+                    while (currentSlot < count - 1) {
+                        LinearLayout below = orderedRows.get(currentSlot + 1);
+                        float belowCenterY = slotTopFor(orderedRows, currentSlot + 1, dragState[1], margin)
+                                + below.getHeight() / 2f;
+                        if (draggedCenterY <= belowCenterY) break;
+
+                        Collections.swap(orderedRows, currentSlot, currentSlot + 1);
+                        animateRowToSlot(below, parent.indexOfChild(below), currentSlot, orderedRows,
+                                initialTops, dragState[1], margin);
+                        currentSlot++;
                     }
                     return true;
                 }
                 case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     scrollView.requestDisallowInterceptTouchEvent(false);
-                    v.setTranslationY(0f);
-                    v.setZ(0f);
-                    background.setColor(normalBgColor);
+                    int finalSlot = orderedRows.indexOf(row);
+                    float targetTop = slotTopFor(orderedRows, finalSlot, dragState[1], margin);
+                    float targetTranslationY = targetTop - dragState[2];
+
+                    v.animate()
+                            .translationY(targetTranslationY)
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(150)
+                            .withEndAction(() -> {
+                                v.setZ(0f);
+                                background.setColor(normalBgColor);
+                                parent.removeAllViews();
+                                for (LinearLayout item : orderedRows) {
+                                    item.animate().cancel();
+                                    item.setTranslationY(0f);
+                                    item.setScaleX(1f);
+                                    item.setScaleY(1f);
+                                    parent.addView(item);
+                                }
+                            })
+                            .start();
                     return true;
                 }
                 default -> {
@@ -223,6 +291,32 @@ public class NavigationButtonsOrderPreference extends Preference {
         });
 
         return row;
+    }
+
+    private static float slotTopFor(List<LinearLayout> orderedRows, int slotIndex, float baseTop, int margin) {
+        float top = baseTop;
+        for (int i = 0; i < slotIndex; i++) {
+            top += orderedRows.get(i).getHeight() + margin * 2f;
+        }
+        return top;
+    }
+
+    private static void animateRowToSlot(
+            LinearLayout targetRow,
+            int initialIndex,
+            int targetSlot,
+            List<LinearLayout> orderedRows,
+            int[] initialTops,
+            float baseTop,
+            int margin
+    ) {
+        if (initialIndex < 0 || initialIndex >= initialTops.length) return;
+        float targetTop = slotTopFor(orderedRows, targetSlot, baseTop, margin);
+        float translationY = targetTop - initialTops[initialIndex];
+        targetRow.animate()
+                .translationY(translationY)
+                .setDuration(150)
+                .start();
     }
 
     private static int dpToPx(Context context, float dp) {
