@@ -44,7 +44,9 @@ import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.util.MethodUtil
 
 private const val EXTENSION_CLASS = "Lapp/morphe/extension/music/patches/NavigationBarPatch;"
@@ -81,6 +83,7 @@ val navigationBarPatch = patch(
                     SwitchPreference("morphe_music_hide_navigation_bar_explore_button"),
                     SwitchPreference("morphe_music_hide_navigation_bar_library_button"),
                     SwitchPreference("morphe_music_hide_navigation_bar_upgrade_button"),
+                    SwitchPreference("morphe_music_show_navigation_bar_downloads_button"),
                     SwitchPreference("morphe_music_show_navigation_bar_settings_button", titleKey = "morphe_show_settings_button_title"),
                     SwitchPreference("morphe_music_show_navigation_bar_settings_button_type", titleKey = "morphe_show_settings_button_type_title", summary = true),
                     SwitchPreference("morphe_music_hide_navigation_bar", titleKey = "morphe_hide_navigation_bar_title"),
@@ -158,6 +161,7 @@ val navigationBarPatch = patch(
                     pivotTabIndex,
                     """
                         invoke-static { v$pivotTabRegister }, $EXTENSION_CLASS->hideNavigationButton(Landroid/view/View;)V
+                        invoke-static { v$pivotTabRegister }, $EXTENSION_CLASS->setNavigationDownloadsButton(Landroid/view/View;)V
                         invoke-static { v$pivotTabRegister }, $EXTENSION_CLASS->setNavigationSettingsButton(Landroid/view/View;)V
                         invoke-static { v$pivotTabRegister }, $EXTENSION_GLASS_CLASS->navigationTabCreated(Landroid/view/View;)V
                     """
@@ -183,8 +187,8 @@ val navigationBarPatch = patch(
             }
         }
 
-        // Region for the Settings button in the navigation bar.
-        // The button is created with the factory of the buttons shown before the guide response is loaded.
+        // Region for the Downloads and Settings buttons in the navigation bar.
+        // The buttons are created with the factory of the buttons shown before the guide response is loaded.
         val navigationButtonFactory = DefaultNavigationButtonsFingerprint.instructionMatches.last().getMethodCalled()
         // The factory is private, and the extension calls it.
         navigationButtonFactory.accessFlags = (navigationButtonFactory.accessFlags and
@@ -220,7 +224,7 @@ val navigationBarPatch = patch(
                 addInstructionsAtControlFlowLabel(
                     index,
                     """
-                        invoke-static { v$register }, $EXTENSION_CLASS->addSettingsNavigationButton(Ljava/util/List;)Ljava/util/List;
+                        invoke-static { v$register }, $EXTENSION_CLASS->addNavigationButtons(Ljava/util/List;)Ljava/util/List;
                         move-result-object v$register
                     """
                 )
@@ -240,17 +244,54 @@ val navigationBarPatch = patch(
         // The glass navigation bar shows the indicator behind the button the app shows as selected.
         NavigationButtonIconsFingerprint.let {
             it.method.apply {
+                // Modify in reverse order to preserve match indices.
                 val selectedRegister = getInstruction<OneRegisterInstruction>(it.instructionMatches[1].index).registerA
                 val iconIndex = it.instructionMatches[4].index
                 val iconRegister = getInstruction<OneRegisterInstruction>(iconIndex).registerA
 
-                addInstruction(
+                findInstructionIndicesReversedOrThrow {
+                    opcode == Opcode.INVOKE_VIRTUAL &&
+                            (this as? ReferenceInstruction)?.reference?.toString() ==
+                            "Landroid/widget/ImageView;->setImageResource(I)V"
+                }.forEach { index ->
+                    val targetIconRegister = getInstruction<FiveRegisterInstruction>(index).registerC
+
+                    addInstruction(
+                        index + 1,
+                        "invoke-static { v$targetIconRegister }, " +
+                                "$EXTENSION_CLASS->setDownloadsNavigationButtonIcon(Landroid/widget/ImageView;)V"
+                    )
+                }
+
+                addInstructions(
                     iconIndex + 1,
-                    "invoke-static { v$iconRegister, v$selectedRegister }, " +
-                            "$EXTENSION_GLASS_CLASS->navigationButtonIconSet(Landroid/view/View;Z)V"
+                    """
+                        invoke-static { v$iconRegister, v$selectedRegister }, $EXTENSION_CLASS->overrideNavigationButtonSelected(Landroid/widget/ImageView;Z)Z
+                        move-result v$selectedRegister
+                        invoke-static { v$iconRegister, v$selectedRegister }, $EXTENSION_GLASS_CLASS->navigationButtonIconSet(Landroid/view/View;Z)V
+                    """
+                )
+
+                addInstruction(
+                    0,
+                    "invoke-static { p0, p1 }, $EXTENSION_CLASS->onNavigationButtonIconsUpdated(Ljava/lang/Object;Ljava/lang/String;)V"
                 )
             }
         }
+
+        val iconsControllerMethod = NavigationButtonIconsFingerprint.originalMethod
+        Fingerprint(
+            definingClass = EXTENSION_CLASS,
+            name = "updateNavigationButtonIcons",
+            parameters = listOf("Ljava/lang/Object;", "Ljava/lang/String;")
+        ).method.addInstructions(
+            0,
+            """
+                check-cast p0, ${iconsControllerMethod.definingClass}
+                invoke-virtual { p0, p1 }, $iconsControllerMethod
+                return-void
+            """
+        )
 
         // The glass navigation bar leaves the room around the capsule clear, so the page is laid out
         // behind the bar, down to the bottom of the screen.
@@ -357,6 +398,11 @@ val navigationBarPatch = patch(
                         move-result v$register
                     """
                 )
+
+                addInstruction(
+                    0,
+                    "invoke-static {}, $EXTENSION_CLASS->onNonOfflinePageShown()V"
+                )
             }
         }
 
@@ -371,6 +417,11 @@ val navigationBarPatch = patch(
                         invoke-static { v$register }, $EXTENSION_CLASS->hideHistoryButton(Z)Z
                         move-result v$register
                     """
+                )
+
+                addInstruction(
+                    0,
+                    "invoke-static {}, $EXTENSION_CLASS->onOfflinePageShown()V"
                 )
             }
         }
