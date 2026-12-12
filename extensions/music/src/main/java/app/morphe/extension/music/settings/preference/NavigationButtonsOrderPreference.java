@@ -32,6 +32,7 @@ import java.util.List;
 import app.morphe.extension.music.patches.NavigationBarPatch;
 import app.morphe.extension.music.patches.NavigationBarPatch.NavButtonInfo;
 import app.morphe.extension.music.settings.Settings;
+import app.morphe.extension.shared.settings.preference.AbstractPreferenceFragment;
 import app.morphe.extension.shared.theme.ThemeUtils;
 import app.morphe.extension.shared.ui.CustomDialog;
 
@@ -63,6 +64,7 @@ public class NavigationButtonsOrderPreference extends Preference {
             setSummary(str("morphe_music_navigation_buttons_order_summary"));
             return;
         }
+
         List<NavButtonInfo> items = NavigationBarPatch.getOrderedNavigationButtons();
         List<String> labels = new ArrayList<>(items.size());
         for (NavButtonInfo item : items) {
@@ -95,21 +97,10 @@ public class NavigationButtonsOrderPreference extends Preference {
         scrollView.addView(listLayout);
 
         List<LinearLayout> orderedRows = new ArrayList<>(buttons.size());
+        boolean[] isSettling = new boolean[1];
         for (NavButtonInfo info : buttons) {
-            LinearLayout row = createRow(
-                    context,
-                    info,
-                    listLayout,
-                    orderedRows,
-                    scrollView,
-                    textColor,
-                    rowBgColor,
-                    activeBgColor,
-                    cornerRadius,
-                    rowMargin,
-                    rowPaddingH,
-                    rowPaddingV
-            );
+            LinearLayout row = createRow(context, info, listLayout, orderedRows, isSettling, scrollView,
+                    textColor, rowBgColor, activeBgColor, cornerRadius, rowMargin, rowPaddingH, rowPaddingV);
             orderedRows.add(row);
             listLayout.addView(row);
         }
@@ -121,13 +112,13 @@ public class NavigationButtonsOrderPreference extends Preference {
                 .setOkButton(str("morphe_music_navigation_buttons_order_save"), () -> {
                     List<String> orderedIds = new ArrayList<>(orderedRows.size());
                     for (LinearLayout row : orderedRows) {
-                        Object tag = row.getTag();
-                        if (tag instanceof NavButtonInfo info) {
+                        if (row.getTag() instanceof NavButtonInfo info) {
                             orderedIds.add(info.id());
                         }
                     }
                     if (!orderedIds.equals(initialIds)) {
                         Settings.NAVIGATION_BUTTONS_ORDER.save(String.join(",", orderedIds));
+                        AbstractPreferenceFragment.setRestartNeeded();
                         updateSummary();
                     }
                 })
@@ -135,6 +126,7 @@ public class NavigationButtonsOrderPreference extends Preference {
                 .setNeutralButton(str("morphe_music_navigation_buttons_order_reset"), () -> {
                     if (!Settings.NAVIGATION_BUTTONS_ORDER.isSetToDefault()) {
                         Settings.NAVIGATION_BUTTONS_ORDER.resetToDefault();
+                        AbstractPreferenceFragment.setRestartNeeded();
                         updateSummary();
                     }
                 })
@@ -142,20 +134,10 @@ public class NavigationButtonsOrderPreference extends Preference {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private static LinearLayout createRow(
-            Context context,
-            NavButtonInfo info,
-            LinearLayout parent,
-            List<LinearLayout> orderedRows,
-            ScrollView scrollView,
-            int textColor,
-            int normalBgColor,
-            int activeBgColor,
-            int cornerRadius,
-            int margin,
-            int padH,
-            int padV
-    ) {
+    private static LinearLayout createRow(Context context, NavButtonInfo info, LinearLayout parent,
+                                          List<LinearLayout> orderedRows, boolean[] isSettling,
+                                          ScrollView scrollView, int textColor, int normalBgColor,
+                                          int activeBgColor, int cornerRadius, int margin, int padH, int padV) {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -163,9 +145,7 @@ public class NavigationButtonsOrderPreference extends Preference {
         row.setPadding(padH, padV, padH, padV);
 
         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rowParams.setMargins(0, margin, 0, margin);
         row.setLayoutParams(rowParams);
 
@@ -178,27 +158,23 @@ public class NavigationButtonsOrderPreference extends Preference {
         labelView.setText(info.label());
         labelView.setTextColor(textColor);
         labelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
-                0,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                1f
-        );
-        labelView.setLayoutParams(labelParams);
+        labelView.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         row.addView(labelView);
 
         DragHandleView handle = new DragHandleView(context, textColor);
         int handleSize = dpToPx(context, 24);
-        LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(handleSize, handleSize);
-        handle.setLayoutParams(handleParams);
+        handle.setLayoutParams(new LinearLayout.LayoutParams(handleSize, handleSize));
         row.addView(handle);
 
-        final float[] dragState = new float[3]; // [0] = startRawY, [1] = baseTop, [2] = initialTop
-        final int[] initialTops = new int[16];
+        final float[] dragState = new float[3];
+        final int[] initialTops = new int[orderedRows.size() + 8];
 
         row.setOnTouchListener((v, event) -> {
             int count = orderedRows.size();
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN -> {
+                    if (isSettling[0]) return false;
+
                     scrollView.requestDisallowInterceptTouchEvent(true);
                     dragState[0] = event.getRawY();
                     dragState[1] = count > 0 ? parent.getChildAt(0).getTop() : 0f;
@@ -212,7 +188,11 @@ public class NavigationButtonsOrderPreference extends Preference {
                     }
 
                     v.setZ(dpToPx(context, 6));
-                    v.animate().scaleX(1.02f).scaleY(1.02f).setDuration(120).start();
+                    v.animate()
+                            .scaleX(1.02f)
+                            .scaleY(1.02f)
+                            .setDuration(120)
+                            .start();
                     background.setColor(activeBgColor);
                     return true;
                 }
@@ -221,6 +201,7 @@ public class NavigationButtonsOrderPreference extends Preference {
                     for (LinearLayout item : orderedRows) {
                         totalHeight += item.getHeight() + margin * 2f;
                     }
+
                     float minTranslation = dragState[1] - dragState[2];
                     float maxTranslation = (dragState[1] + totalHeight - v.getHeight() - margin * 2f) - dragState[2];
                     float deltaY = Math.max(minTranslation, Math.min(maxTranslation, event.getRawY() - dragState[0]));
@@ -229,7 +210,6 @@ public class NavigationButtonsOrderPreference extends Preference {
                     float draggedCenterY = dragState[2] + deltaY + v.getHeight() / 2f;
                     int currentSlot = orderedRows.indexOf(row);
 
-                    // Move up across as many slots as the finger crossed.
                     while (currentSlot > 0) {
                         LinearLayout above = orderedRows.get(currentSlot - 1);
                         float aboveCenterY = slotTopFor(orderedRows, currentSlot - 1, dragState[1], margin)
@@ -237,12 +217,11 @@ public class NavigationButtonsOrderPreference extends Preference {
                         if (draggedCenterY >= aboveCenterY) break;
 
                         Collections.swap(orderedRows, currentSlot, currentSlot - 1);
-                        animateRowToSlot(above, parent.indexOfChild(above), currentSlot, orderedRows,
-                                initialTops, dragState[1], margin);
+                        animateRowToSlot(above, parent.indexOfChild(above), currentSlot,
+                                orderedRows, initialTops, dragState[1], margin);
                         currentSlot--;
                     }
 
-                    // Move down across as many slots as the finger crossed.
                     while (currentSlot < count - 1) {
                         LinearLayout below = orderedRows.get(currentSlot + 1);
                         float belowCenterY = slotTopFor(orderedRows, currentSlot + 1, dragState[1], margin)
@@ -250,14 +229,16 @@ public class NavigationButtonsOrderPreference extends Preference {
                         if (draggedCenterY <= belowCenterY) break;
 
                         Collections.swap(orderedRows, currentSlot, currentSlot + 1);
-                        animateRowToSlot(below, parent.indexOfChild(below), currentSlot, orderedRows,
-                                initialTops, dragState[1], margin);
+                        animateRowToSlot(below, parent.indexOfChild(below), currentSlot,
+                                orderedRows, initialTops, dragState[1], margin);
                         currentSlot++;
                     }
                     return true;
                 }
                 case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     scrollView.requestDisallowInterceptTouchEvent(false);
+                    isSettling[0] = true;
+
                     int finalSlot = orderedRows.indexOf(row);
                     float targetTop = slotTopFor(orderedRows, finalSlot, dragState[1], margin);
                     float targetTranslationY = targetTop - dragState[2];
@@ -278,6 +259,7 @@ public class NavigationButtonsOrderPreference extends Preference {
                                     item.setScaleY(1f);
                                     parent.addView(item);
                                 }
+                                isSettling[0] = false;
                             })
                             .start();
                     return true;
@@ -299,16 +281,11 @@ public class NavigationButtonsOrderPreference extends Preference {
         return top;
     }
 
-    private static void animateRowToSlot(
-            LinearLayout targetRow,
-            int initialIndex,
-            int targetSlot,
-            List<LinearLayout> orderedRows,
-            int[] initialTops,
-            float baseTop,
-            int margin
-    ) {
+    private static void animateRowToSlot(LinearLayout targetRow, int initialIndex, int targetSlot,
+                                         List<LinearLayout> orderedRows, int[] initialTops,
+                                         float baseTop, int margin) {
         if (initialIndex < 0 || initialIndex >= initialTops.length) return;
+
         float targetTop = slotTopFor(orderedRows, targetSlot, baseTop, margin);
         float translationY = targetTop - initialTops[initialIndex];
         targetRow.animate()
@@ -319,8 +296,7 @@ public class NavigationButtonsOrderPreference extends Preference {
 
     private static int dpToPx(Context context, float dp) {
         return Math.round(TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, dp, context.getResources().getDisplayMetrics()
-        ));
+                TypedValue.COMPLEX_UNIT_DIP, dp, context.getResources().getDisplayMetrics()));
     }
 
     private static final class DragHandleView extends View {
@@ -340,8 +316,7 @@ public class NavigationButtonsOrderPreference extends Preference {
             float h = getHeight();
             float left = w * 0.2f;
             float right = w * 0.8f;
-            float[] ys = {h * 0.33f, h * 0.5f, h * 0.67f};
-            for (float y : ys) {
+            for (float y : new float[]{h * 0.33f, h * 0.5f, h * 0.67f}) {
                 canvas.drawLine(left, y, right, y, paint);
             }
         }
