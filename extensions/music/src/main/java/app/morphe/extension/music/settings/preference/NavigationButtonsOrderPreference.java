@@ -32,7 +32,6 @@ import java.util.List;
 import app.morphe.extension.music.patches.NavigationBarPatch;
 import app.morphe.extension.music.patches.NavigationBarPatch.NavButtonInfo;
 import app.morphe.extension.music.settings.Settings;
-import app.morphe.extension.shared.settings.preference.AbstractPreferenceFragment;
 import app.morphe.extension.shared.theme.ThemeUtils;
 import app.morphe.extension.shared.ui.CustomDialog;
 
@@ -76,6 +75,10 @@ public class NavigationButtonsOrderPreference extends Preference {
     protected void onClick() {
         Context context = getContext();
         List<NavButtonInfo> buttons = NavigationBarPatch.getOrderedNavigationButtons();
+        List<String> initialIds = new ArrayList<>(buttons.size());
+        for (NavButtonInfo info : buttons) {
+            initialIds.add(info.id());
+        }
 
         int textColor = ThemeUtils.getDialogTextColor();
         int rowBgColor = (textColor & 0x00FFFFFF) | 0x12000000;
@@ -123,21 +126,16 @@ public class NavigationButtonsOrderPreference extends Preference {
                             orderedIds.add(info.id());
                         }
                     }
-                    String newOrder = String.join(",", orderedIds);
-                    boolean changed = !newOrder.equals(Settings.NAVIGATION_BUTTONS_ORDER.get());
-                    Settings.NAVIGATION_BUTTONS_ORDER.save(newOrder);
-                    updateSummary();
-                    if (changed) {
-                        AbstractPreferenceFragment.showRestartDialog(context);
+                    if (!orderedIds.equals(initialIds)) {
+                        Settings.NAVIGATION_BUTTONS_ORDER.save(String.join(",", orderedIds));
+                        updateSummary();
                     }
                 })
                 .setCancelButton()
                 .setNeutralButton(str("morphe_music_navigation_buttons_order_reset"), () -> {
-                    boolean wasCustom = !Settings.NAVIGATION_BUTTONS_ORDER.isSetToDefault();
-                    Settings.NAVIGATION_BUTTONS_ORDER.resetToDefault();
-                    updateSummary();
-                    if (wasCustom) {
-                        AbstractPreferenceFragment.showRestartDialog(context);
+                    if (!Settings.NAVIGATION_BUTTONS_ORDER.isSetToDefault()) {
+                        Settings.NAVIGATION_BUTTONS_ORDER.resetToDefault();
+                        updateSummary();
                     }
                 })
                 .show();
