@@ -44,7 +44,9 @@ import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.util.MethodUtil
 
 private const val EXTENSION_CLASS = "Lapp/morphe/extension/music/patches/NavigationBarPatch;"
@@ -246,13 +248,20 @@ val navigationBarPatch = patch(
                 val selectedRegister = getInstruction<OneRegisterInstruction>(it.instructionMatches[1].index).registerA
                 val iconIndex = it.instructionMatches[4].index
                 val iconRegister = getInstruction<OneRegisterInstruction>(iconIndex).registerA
-                val setImageIndex = it.instructionMatches.last().index
 
-                addInstruction(
-                    setImageIndex + 1,
-                    "invoke-static { v$iconRegister, v$selectedRegister }, " +
-                            "$EXTENSION_CLASS->setDownloadsNavigationButtonIcon(Landroid/widget/ImageView;Z)V"
-                )
+                findInstructionIndicesReversedOrThrow {
+                    opcode == Opcode.INVOKE_VIRTUAL &&
+                            (this as? ReferenceInstruction)?.reference?.toString() ==
+                            "Landroid/widget/ImageView;->setImageResource(I)V"
+                }.forEach { index ->
+                    val targetIconRegister = getInstruction<FiveRegisterInstruction>(index).registerC
+
+                    addInstruction(
+                        index + 1,
+                        "invoke-static { v$targetIconRegister }, " +
+                                "$EXTENSION_CLASS->setDownloadsNavigationButtonIcon(Landroid/widget/ImageView;)V"
+                    )
+                }
 
                 addInstructions(
                     iconIndex + 1,
@@ -270,10 +279,16 @@ val navigationBarPatch = patch(
             }
         }
 
-        Fingerprint(definingClass = EXTENSION_CLASS, name = "updateNavigationButtonIcons", parameters = listOf("Ljava/lang/Object;", "Ljava/lang/String;")).method.addInstructions(
+        val iconsControllerMethod = NavigationButtonIconsFingerprint.originalMethod
+        Fingerprint(
+            definingClass = EXTENSION_CLASS,
+            name = "updateNavigationButtonIcons",
+            parameters = listOf("Ljava/lang/Object;", "Ljava/lang/String;")
+        ).method.addInstructions(
             0,
             """
-                invoke-virtual { p0, p1 }, ${NavigationButtonIconsFingerprint.originalMethod}
+                check-cast p0, ${iconsControllerMethod.definingClass}
+                invoke-virtual { p0, p1 }, $iconsControllerMethod
                 return-void
             """
         )
