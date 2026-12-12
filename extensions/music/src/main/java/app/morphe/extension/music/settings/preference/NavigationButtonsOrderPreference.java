@@ -10,14 +10,12 @@ package app.morphe.extension.music.settings.preference;
 import static app.morphe.extension.shared.StringRef.str;
 
 import android.annotation.SuppressLint;
-import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.drawable.GradientDrawable;
 import android.preference.Preference;
 import android.util.AttributeSet;
-import android.util.Pair;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -33,6 +31,7 @@ import java.util.List;
 import app.morphe.extension.music.patches.NavigationBarPatch;
 import app.morphe.extension.music.patches.NavigationBarPatch.NavButtonInfo;
 import app.morphe.extension.music.settings.Settings;
+import app.morphe.extension.shared.theme.ThemeUtils;
 import app.morphe.extension.shared.ui.CustomDialog;
 
 @SuppressWarnings({"deprecation", "unused"})
@@ -76,7 +75,7 @@ public class NavigationButtonsOrderPreference extends Preference {
         Context context = getContext();
         List<NavButtonInfo> buttons = NavigationBarPatch.getOrderedNavigationButtons();
 
-        int textColor = resolveTextColor(context);
+        int textColor = ThemeUtils.getDialogTextColor();
         int rowBgColor = (textColor & 0x00FFFFFF) | 0x12000000;
         int activeBgColor = (textColor & 0x00FFFFFF) | 0x28000000;
         int cornerRadius = dpToPx(context, 12);
@@ -108,13 +107,10 @@ public class NavigationButtonsOrderPreference extends Preference {
         }
 
         CharSequence title = getTitle();
-        Pair<Dialog, LinearLayout> dialogPair = CustomDialog.create(
-                context,
-                title != null ? title.toString() : str("morphe_music_navigation_buttons_order_title"),
-                null,
-                null,
-                str("morphe_music_navigation_buttons_order_save"),
-                () -> {
+        new CustomDialog.Builder(context)
+                .setTitle(title != null ? title.toString() : str("morphe_music_navigation_buttons_order_title"))
+                .addContent(scrollView)
+                .setOkButton(str("morphe_music_navigation_buttons_order_save"), () -> {
                     List<String> orderedIds = new ArrayList<>(listLayout.getChildCount());
                     for (int i = 0; i < listLayout.getChildCount(); i++) {
                         Object tag = listLayout.getChildAt(i).getTag();
@@ -124,18 +120,13 @@ public class NavigationButtonsOrderPreference extends Preference {
                     }
                     Settings.NAVIGATION_BUTTONS_ORDER.save(String.join(",", orderedIds));
                     updateSummary();
-                },
-                () -> {},
-                str("morphe_music_navigation_buttons_order_reset"),
-                () -> {
+                })
+                .setCancelButton()
+                .setNeutralButton(str("morphe_music_navigation_buttons_order_reset"), () -> {
                     Settings.NAVIGATION_BUTTONS_ORDER.resetToDefault();
                     updateSummary();
-                },
-                true
-        );
-
-        dialogPair.second.addView(scrollView);
-        dialogPair.first.show();
+                })
+                .show();
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -232,17 +223,6 @@ public class NavigationButtonsOrderPreference extends Preference {
         });
 
         return row;
-    }
-
-    private static int resolveTextColor(Context context) {
-        TypedValue tv = new TypedValue();
-        if (context.getTheme().resolveAttribute(android.R.attr.textColorPrimary, tv, true)) {
-            if (tv.resourceId != 0) {
-                return context.getColor(tv.resourceId);
-            }
-            return tv.data;
-        }
-        return 0xFFFFFFFF;
     }
 
     private static int dpToPx(Context context, float dp) {
