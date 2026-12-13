@@ -101,6 +101,18 @@ final class AppBackdropDrawable extends Drawable {
         }
     }
 
+    /**
+     * Re-applies the blur effect and clears the cached position after the window becomes visible again.
+     */
+    void refresh() {
+        if (app == null) return;
+        setRenderEffect();
+        drawnLocation[0] = Integer.MIN_VALUE;
+        drawnLocation[1] = Integer.MIN_VALUE;
+        shownTime = SystemClock.uptimeMillis();
+        menu.invalidate();
+    }
+
     @Nullable
     private static View windowBehind(View menu) {
         Context context = menu.getContext();
